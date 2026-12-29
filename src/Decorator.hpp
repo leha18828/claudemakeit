@@ -13,12 +13,21 @@ constexpr float CELL = 30.f;
 
 struct Box {
     float x, y, w, h; // левый нижний угол и размер
+    int layer = 0;    // слой редактора, на котором стоит блок
+    int zLayer = 5;   // z-слой блока (5 = T1)
+    int zOrder = 2;
 };
 
 enum class Theme { Hell, Fire, Ice, Neon };
 
-// Три цветовых канала, которыми красится декор
-enum class Paint { Main = 0, Accent = 1, Glow = 2 };
+// Семь цветовых каналов (ID цвета = первый ID темы + номер)
+enum class Paint {
+    Main = 0, Accent = 1, Glow = 2, Fill = 3, Panel = 4, Light = 5, Outline = 6,
+    Black = 7, // встроенный чёрный канал игры, свой ID не занимает
+};
+constexpr int PAINT_COUNT = 7;
+constexpr int THEME_STEP = 10; // у каждой темы свой десяток ID
+constexpr int BLACK_CHANNEL = 1010;
 
 struct Rgb {
     std::uint8_t r, g, b;
@@ -27,32 +36,36 @@ struct Rgb {
 struct Palette {
     Rgb background;
     Rgb ground;
-    Rgb paint[3];
-    bool blending[3];
+    Rgb paint[PAINT_COUNT];
+    bool blending[PAINT_COUNT];
 };
 
 struct Deco {
     int id;
     float x, y;
-    float rotation;
-    float scale;
+    float rotation; // по часовой стрелке, в градусах
+    float scaleX, scaleY;
     Paint paint;
-    int zLayer;   // -3 = B4, -1 = B3, 1 = B2, 3 = B1
+    int zLayer;
     int zOrder;
-    int priority; // 0 - свечение, 1 - детали, 2 - фон
+    int priority; // чем меньше, тем важнее (при лимите объектов)
+    int layer;    // слой редактора блока, к которому относится декор
 };
 
 struct Input {
     std::vector<Box> solids;   // все твёрдые блоки уровня
     std::vector<Box> targets;  // блоки, которые декорируем
-    std::vector<Box> reserved; // шипы, орбы, порталы: детали на них не ставим
+    std::vector<Box> reserved; // шипы, орбы, порталы: их не закрываем
+    bool selectionOnly = false; // декорируем только выделенное
 };
 
 struct Options {
     Theme theme = Theme::Hell;
     float density = 1.f;
     std::uint32_t seed = 1;
-    std::size_t limit = 6000;
+    std::size_t limit = 20000;
+    bool structure = true;    // оформлять сами блоки
+    bool surroundings = true; // свечение и детали вокруг
 };
 
 struct Result {
@@ -64,13 +77,13 @@ Palette paletteFor(Theme theme);
 
 Result generate(Input const& input, Options const& options);
 
-// Попадает ли точка в область, куда генератор мог поставить декор для targets
-bool inFootprint(float x, float y, std::vector<Box> const& targets);
+// Относится ли декор в точке (x, y) к выбранным блокам (для замены и удаления)
+bool belongsTo(float x, float y, std::vector<Box> const& targets, std::vector<Box> const& solids);
 
 struct Tags {
     int group;       // группа-метка, по ней декор потом удаляется
-    int editorLayer;
-    int colorBase;   // каналы colorBase, +1, +2
+    int layerOffset; // на сколько слоёв выше блока ставить декор
+    int colorBase;   // каналы colorBase ... colorBase + 6
     bool highDetail;
 };
 

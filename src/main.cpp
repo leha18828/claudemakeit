@@ -1,7 +1,10 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/EditorPauseLayer.hpp>
 
+#include <algorithm>
+#include <cmath>
 #include <random>
+#include <string>
 
 #include "Decorator.hpp"
 
@@ -18,7 +21,15 @@ int setting(char const* key) {
 
 autodeco::Box boxOf(GameObject* object) {
     auto rect = object->getObjectRect();
-    return {rect.origin.x, rect.origin.y - GROUND_OFFSET, rect.size.width, rect.size.height};
+    // 0 у блока значит "слой и порядок по умолчанию"
+    auto zLayer = object->m_zLayer == ZLayer::Default ? object->m_defaultZLayer : object->m_zLayer;
+    int zOrder = object->m_zOrder == 0 ? object->m_defaultZOrder : object->m_zOrder;
+    return {
+        rect.origin.x, rect.origin.y - GROUND_OFFSET,
+        rect.size.width, rect.size.height,
+        static_cast<int>(object->m_editorLayer),
+        static_cast<int>(zLayer), zOrder,
+    };
 }
 
 bool hasGroup(GameObject* object, int group) {
@@ -35,6 +46,17 @@ bool isBlock(GameObject* object) {
     return rect.size.width >= 10.f && rect.size.height >= 10.f;
 }
 
+// блоки под косым углом не оформляем: квадратная накладка на них не ляжет
+bool isStraight(GameObject* object) {
+    float turn = std::fmod(std::abs(object->getRotation()), 90.f);
+    return turn < 1.f || turn > 89.f;
+}
+
+// невидимые блоки не должны становиться видимыми из-за декора
+bool isHidden(GameObject* object) {
+    return object->m_isInvisible || object->m_isHide;
+}
+
 autodeco::Input collect(LevelEditorLayer* editor) {
     autodeco::Input input;
     int marker = setting("marker-group");
@@ -42,35 +64,40 @@ autodeco::Input collect(LevelEditorLayer* editor) {
     for (auto object : CCArrayExt<GameObject*>(editor->m_objects)) {
         if (hasGroup(object, marker)) continue;
         if (isBlock(object)) input.solids.push_back(boxOf(object));
-        else if (object->m_objectType != GameObjectType::Decoration) {
+        else if (object->m_objectType != GameObjectType::Decoration
+                 && object->m_objectType != GameObjectType::Modifier) { // триггеры не мешают
             input.reserved.push_back(boxOf(object));
         }
     }
 
     // Есть выделенные блоки - декорируем только их, иначе весь уровень
     auto selected = editor->m_editorUI->getSelectedObjects();
-    bool hasSelection = selected && selected->count() > 0;
-    if (hasSelection) {
+    input.selectionOnly = selected && selected->count() > 0;
+    if (input.selectionOnly) {
         for (auto object : CCArrayExt<GameObject*>(selected)) {
-            if (isBlock(object) && !hasGroup(object, marker)) {
+            if (isBlock(object) && isStraight(object) && !isHidden(object) && !hasGroup(object, marker)) {
                 input.targets.push_back(boxOf(object));
             }
         }
     } else {
-        input.targets = input.solids;
+        for (auto object : CCArrayExt<GameObject*>(editor->m_objects)) {
+            if (isBlock(object) && isStraight(object) && !isHidden(object) && !hasGroup(object, marker)) {
+                input.targets.push_back(boxOf(object));
+            }
+        }
     }
     return input;
 }
 
 // area == nullptr - убрать весь декор мода
-int removeDeco(LevelEditorLayer* editor, std::vector<autodeco::Box> const* area) {
+int removeDeco(LevelEditorLayer* editor, autodeco::Input const* area) {
     int marker = setting("marker-group");
     std::vector<Ref<GameObject>> doomed;
 
     for (auto object : CCArrayExt<GameObject*>(editor->m_objects)) {
         if (!hasGroup(object, marker)) continue;
         auto pos = object->getPosition();
-        if (area && !autodeco::inFootprint(pos.x, pos.y - GROUND_OFFSET, *area)) continue;
+        if (area && !autodeco::belongsTo(pos.x, pos.y - GROUND_OFFSET, area->targets, area->solids)) continue;
         doomed.push_back(object);
     }
     for (auto const& object : doomed) {
@@ -113,6 +140,11 @@ protected:
     CCLabelTTF* m_status = nullptr;
     CCLabelTTF* m_densityLabel = nullptr;
     bool m_recolorBackground = false;
+    bool m_structure = true;
+    bool m_surroundings = true;
+    bool m_paintChannels = true;
+    TextInput* m_colorInput = nullptr;
+    CCLabelTTF* m_colorHint = nullptr;
     int m_density = 1;
 
     static constexpr float DENSITY[3] = {.5f, 1.f, 1.6f};
@@ -121,7 +153,7 @@ protected:
     };
 
     bool init(LevelEditorLayer* editor) {
-        if (!Popup::init(360.f, 250.f)) return false;
+        if (!Popup::init(420.f, 300.f)) return false;
         m_editor = editor;
         float w = m_size.width;
         float h = m_size.height;
@@ -130,29 +162,41 @@ protected:
         title->setPosition({w / 2, h - 22.f});
         m_mainLayer->addChild(title);
 
-        this->addThemeButton("Адский", autodeco::Theme::Hell, {w / 2 - 80.f, h - 65.f}, "GJ_button_06.png");
-        this->addThemeButton("Огненный", autodeco::Theme::Fire, {w / 2 + 80.f, h - 65.f}, "GJ_button_02.png");
-        this->addThemeButton("Ледяной", autodeco::Theme::Ice, {w / 2 - 80.f, h - 105.f}, "GJ_button_04.png");
-        this->addThemeButton("Неоновый", autodeco::Theme::Neon, {w / 2 + 80.f, h - 105.f}, "GJ_button_05.png");
+        this->addThemeButton("Адский", autodeco::Theme::Hell, {w / 2 - 80.f, h - 58.f}, "GJ_button_06.png");
+        this->addThemeButton("Огненный", autodeco::Theme::Fire, {w / 2 + 80.f, h - 58.f}, "GJ_button_02.png");
+        this->addThemeButton("Ледяной", autodeco::Theme::Ice, {w / 2 - 80.f, h - 93.f}, "GJ_button_04.png");
+        this->addThemeButton("Неоновый", autodeco::Theme::Neon, {w / 2 + 80.f, h - 93.f}, "GJ_button_05.png");
 
         auto density = textButton(DENSITY_NAME[m_density], 180.f, "GJ_button_04.png", [this](auto button) {
             m_density = (m_density + 1) % 3;
             m_densityLabel->setString(DENSITY_NAME[m_density]);
         });
         m_densityLabel = static_cast<CCLabelTTF*>(density->getNormalImage()->getChildByTag(1));
-        density->setPosition({w / 2, h - 145.f});
+        density->setPosition({w / 2, h - 128.f});
         m_buttonMenu->addChild(density);
 
-        auto toggle = CCMenuItemExt::createTogglerWithStandardSprites(.7f, [this](CCMenuItemToggler* t) {
-            // в колбэке ещё старое состояние переключателя
-            m_recolorBackground = !t->isToggled();
-        });
-        toggle->setPosition({w / 2 - 100.f, h - 180.f});
-        m_buttonMenu->addChild(toggle);
-        auto toggleLabel = makeLabel("Менять цвет фона и земли", 13.f);
-        toggleLabel->setAnchorPoint({0.f, .5f});
-        toggleLabel->setPosition({w / 2 - 80.f, h - 180.f});
-        m_mainLayer->addChild(toggleLabel);
+        auto idLabel = makeLabel("Первый ID цвета:", 13.f);
+        idLabel->setPosition({w / 2 - 130.f, h - 163.f});
+        m_mainLayer->addChild(idLabel);
+
+        m_colorInput = TextInput::create(70.f, "900");
+        m_colorInput->setCommonFilter(CommonFilter::Uint);
+        m_colorInput->setMaxCharCount(3);
+        m_colorInput->setString(std::to_string(setting("color-id")));
+        m_colorInput->setScale(.8f);
+        m_colorInput->setPosition({w / 2 - 40.f, h - 163.f});
+        m_colorInput->setCallback([this](std::string const&) { this->updateColorHint(); });
+        m_mainLayer->addChild(m_colorInput);
+
+        m_colorHint = makeLabel("", 10.f);
+        m_colorHint->setPosition({w / 2 + 100.f, h - 163.f});
+        m_mainLayer->addChild(m_colorHint);
+        this->updateColorHint();
+
+        this->addToggle("Оформлять блоки", {w / 2 - 180.f, h - 195.f}, &m_structure);
+        this->addToggle("Декор вокруг", {w / 2 + 20.f, h - 195.f}, &m_surroundings);
+        this->addToggle("Цвета темы в эти ID", {w / 2 - 180.f, h - 222.f}, &m_paintChannels);
+        this->addToggle("Менять фон и землю", {w / 2 + 20.f, h - 222.f}, &m_recolorBackground);
 
         auto remove = textButton("Убрать декор", 140.f, "GJ_button_06.png", [this](auto) {
             m_editor->m_editorUI->deselectAll();
@@ -160,13 +204,44 @@ protected:
             m_editor->m_editorUI->updateButtons();
             m_status->setString(fmt::format("Удалено объектов: {}", count).c_str());
         });
-        remove->setPosition({w / 2, h - 213.f});
+        remove->setPosition({w / 2, h - 255.f});
         m_buttonMenu->addChild(remove);
 
         m_status = makeLabel("Выдели блоки, чтобы украсить только их", 11.f);
         m_status->setPosition({w / 2, 12.f});
         m_mainLayer->addChild(m_status);
         return true;
+    }
+
+    void addToggle(char const* text, CCPoint position, bool* value) {
+        auto toggle = CCMenuItemExt::createTogglerWithStandardSprites(.6f, [value](CCMenuItemToggler* t) {
+            // в колбэке ещё старое состояние переключателя
+            *value = !t->isToggled();
+        });
+        toggle->toggle(*value);
+        toggle->setPosition(position);
+        m_buttonMenu->addChild(toggle);
+        auto label = makeLabel(text, 12.f);
+        label->setAnchorPoint({0.f, .5f});
+        label->setPosition({position.x + 16.f, position.y});
+        m_mainLayer->addChild(label);
+    }
+
+    // Первый ID из поля ввода. Четырём темам нужно до 36 каналов сверх него
+    int colorBase() {
+        auto text = std::string(m_colorInput->getString());
+        int value = text.empty() ? setting("color-id") : std::stoi(text);
+        int last = 999 - 3 * autodeco::THEME_STEP - autodeco::PAINT_COUNT + 1;
+        return std::clamp(value, 1, last);
+    }
+
+    void updateColorHint() {
+        int base = this->colorBase();
+        int step = autodeco::THEME_STEP;
+        m_colorHint->setString(fmt::format(
+            "Адский {}+, Огненный {}+\nЛедяной {}+, Неоновый {}+",
+            base, base + step, base + 2 * step, base + 3 * step
+        ).c_str());
     }
 
     void addThemeButton(char const* name, autodeco::Theme theme, CCPoint position, char const* bg) {
@@ -179,6 +254,10 @@ protected:
 
     void decorate(autodeco::Theme theme) {
         auto input = collect(m_editor);
+        if (!m_structure && !m_surroundings) {
+            m_status->setString("Включи хотя бы один вид декора");
+            return;
+        }
         if (input.targets.empty()) {
             m_status->setString("Нет блоков для декора");
             return;
@@ -189,17 +268,23 @@ protected:
         options.density = DENSITY[m_density];
         options.seed = std::random_device{}();
         options.limit = static_cast<std::size_t>(setting("max-objects"));
+        options.structure = m_structure;
+        options.surroundings = m_surroundings;
         auto result = autodeco::generate(input, options);
 
         // сначала убираем старый декор в этой области
-        bool wholeLevel = input.targets.size() == input.solids.size();
+        bool wholeLevel = !input.selectionOnly;
         m_editor->m_editorUI->deselectAll();
-        removeDeco(m_editor, wholeLevel ? nullptr : &input.targets);
+        removeDeco(m_editor, wholeLevel ? nullptr : &input);
 
-        int colorBase = setting("color-base");
+        int firstId = this->colorBase();
+        Mod::get()->setSettingValue<int64_t>("color-id", firstId);
+        int colorBase = firstId + static_cast<int>(theme) * autodeco::THEME_STEP;
         auto palette = autodeco::paletteFor(theme);
-        for (int i = 0; i < 3; ++i) {
-            setChannel(m_editor, colorBase + i, palette.paint[i], palette.blending[i]);
+        if (m_paintChannels) {
+            for (int i = 0; i < autodeco::PAINT_COUNT; ++i) {
+                setChannel(m_editor, colorBase + i, palette.paint[i], palette.blending[i]);
+            }
         }
         if (m_recolorBackground) {
             setChannel(m_editor, 1000, palette.background, false); // фон
@@ -209,7 +294,7 @@ protected:
 
         autodeco::Tags tags {
             setting("marker-group"),
-            setting("editor-layer"),
+            setting("layer-offset"),
             colorBase,
             Mod::get()->getSettingValue<bool>("high-detail"),
         };
@@ -218,7 +303,8 @@ protected:
         m_editor->m_editorUI->updateButtons();
 
         m_status->setString(fmt::format(
-            "Добавлено объектов: {}{}", created ? created->count() : 0,
+            "Добавлено объектов: {}, ID цветов {}-{}{}", created ? created->count() : 0,
+            colorBase, colorBase + autodeco::PAINT_COUNT - 1,
             result.truncated ? " (достигнут лимит)" : ""
         ).c_str());
     }

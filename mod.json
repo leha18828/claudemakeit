@@ -8,9 +8,9 @@
     },
     "id": "local.autodeco",
     "name": "Auto Deco",
-    "version": "v1.0.0",
+    "version": "v1.1.0",
     "developer": "local",
-    "description": "One-click themed decoration in the level editor: Hell, Fire, Ice, Neon.",
+    "description": "One-click block design and themed decoration in the level editor: Hell, Fire, Ice, Neon.",
     "dependencies": {
         "geode.node-ids": ">=v1.23.3"
     },
@@ -23,27 +23,28 @@
             "min": 1,
             "max": 9999
         },
-        "color-base": {
+        "color-id": {
             "type": "int",
-            "name": "First color channel",
-            "description": "The mod overwrites this channel and the next two.",
-            "default": 950,
+            "name": "First color ID",
+            "description": "Hell uses 7 channels from this ID, Fire from ID+10, Ice from ID+20, Neon from ID+30.",
+            "default": 900,
             "min": 1,
-            "max": 997
+            "max": 963
         },
-        "editor-layer": {
+        "layer-offset": {
             "type": "int",
-            "name": "Editor layer for decoration",
-            "default": 99,
+            "name": "Layers above the structure",
+            "description": "1 = decoration goes to the editor layer right after the block's layer.",
+            "default": 1,
             "min": 0,
-            "max": 999
+            "max": 100
         },
         "max-objects": {
             "type": "int",
             "name": "Max objects per run",
-            "default": 6000,
+            "default": 20000,
             "min": 100,
-            "max": 30000
+            "max": 40000
         },
         "high-detail": {
             "type": "bool",
