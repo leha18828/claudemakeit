@@ -24,6 +24,9 @@ namespace id {
     constexpr int Crystal1 = 3086, Crystal1Line = 3087, Crystal2 = 3088, Crystal2Line = 3089;
     constexpr int PulseCircle = 51, PulseDiamond = 53, PulseSquare = 148, PulseTriangle = 149;
     constexpr int GearSmall = 87; // 37.5x37.5
+    constexpr int Triangle = 693, WideTriangle = 694; // слопы 30x30 и 60x30
+    // цветные шипы: контур красится первым цветом, середина - вторым
+    constexpr int SpikeFull = 216, SpikeHalf = 217, SpikeSmallC = 218, SpikeTinyC = 458;
 }
 
 using Cell = std::pair<int, int>;
@@ -88,12 +91,31 @@ struct Point {
     float x, y;
 };
 
+constexpr float PI = 3.14159265f;
+
+// точка из координат объекта (до отражения и поворота) в координаты уровня
+Point world(Shape const& s, float lx, float ly) {
+    if (s.flipX) lx = -lx;
+    if (s.flipY) ly = -ly;
+    float a = s.rotation * PI / 180.f;
+    return {
+        s.x + lx * std::cos(a) + ly * std::sin(a), // поворот по часовой стрелке
+        s.y - lx * std::sin(a) + ly * std::cos(a),
+    };
+}
+
 class Builder {
 public:
     Builder(Input const& input, Options const& options)
         : m_options(options), m_rng(options.seed),
           m_solid(occupancy(input.solids)), m_target(occupancy(input.targets)),
-          m_reserved(occupancy(input.reserved)) {}
+          m_reserved(occupancy(input.reserved)), m_shapes(input.shapes) {
+        for (auto const& shape : m_shapes) {
+            if (shape.kind == Shape::Kind::Spike) continue;
+            forEachCell(boundsOf(shape), [&](int cx, int cy) { m_taken.insert({cx, cy}); });
+            if (shape.kind == Shape::Kind::Slope) legs(shape);
+        }
+    }
 
     Result run() {
         // std::map упорядочен, поэтому один seed даёт один и тот же результат
@@ -103,6 +125,16 @@ public:
         }
         if (m_options.surroundings) {
             for (auto const& [cell, span] : m_target) surroundings(cell, span);
+        }
+
+        for (auto const& shape : m_shapes) {
+            if (!shape.target) continue;
+            m_current = {0.f, 0.f, 0.f, 0.f, shape.layer, shape.zLayer, shape.zOrder};
+            switch (shape.kind) {
+                case Shape::Kind::Slope: slope(shape); break;
+                case Shape::Kind::Spike: spike(shape); break;
+                case Shape::Kind::Tilted: tilted(shape); break;
+            }
         }
 
         std::stable_sort(m_items.begin(), m_items.end(), [](Deco const& a, Deco const& b) {
@@ -122,6 +154,9 @@ private:
     std::set<Cell> m_paneled, m_usedDetail, m_usedBack;
     std::vector<Deco> m_items;
     Span m_current {}; // блок, который сейчас декорируется
+    std::vector<Shape> m_shapes;
+    std::set<Cell> m_taken;            // клетки слопов и наклонных блоков
+    std::set<std::pair<Cell, Cell>> m_legs; // (клетка слопа, сторона с катетом)
 
     bool chance(float base) {
         float roll = static_cast<float>(m_rng() % 10000) / 10000.f;
@@ -171,6 +206,136 @@ private:
         rect(x + half, y, thickness, half * 2, paint, order, 2);
     }
 
+    // сторона клетки (cx, cy) чем-то закрыта: блоком или катетом слопа
+    bool hidden(int cx, int cy, int dx, int dy) const {
+        return isSolid(cx + dx, cy + dy) || m_legs.count({{cx + dx, cy + dy}, {-dx, -dy}});
+    }
+
+    void legs(Shape const& s) {
+        Box box = boundsOf(s);
+        // катеты родного слопа "/" смотрят вниз и вправо
+        for (Point normal : {Point{0.f, -1.f}, Point{1.f, 0.f}}) {
+            Shape turn = s;
+            turn.x = turn.y = 0.f;
+            Point n = world(turn, normal.x, normal.y);
+            int dx = static_cast<int>(std::lround(n.x)), dy = static_cast<int>(std::lround(n.y));
+            forEachCell(box, [&](int cx, int cy) { m_legs.insert({{cx, cy}, {dx, dy}}); });
+        }
+    }
+
+    // ---------- слопы, шипы, наклонные блоки ----------
+
+    // свечение снаружи грани: center - середина грани, n - наружная нормаль
+    void edgeGlow(Point center, Point n, float length) {
+        float x = center.x + n.x * 10.f, y = center.y + n.y * 10.f;
+        if (y < 0.f) return;
+        m_items.push_back({id::Glow, x, y, std::atan2(n.x, n.y) * 180.f / PI, length / CELL, 1.f,
+            Paint::Glow, -1, 1, 3, m_current.layer});
+    }
+
+    // линия вдоль грани a-b, сдвинутая внутрь на inset
+    void edgeLine(Point a, Point b, Point n, float inset, float thickness, Paint paint,
+                  int order, int priority) {
+        float dx = b.x - a.x, dy = b.y - a.y;
+        rect((a.x + b.x) / 2 - n.x * inset, (a.y + b.y) / 2 - n.y * inset,
+            std::hypot(dx, dy), thickness, paint, order, priority,
+            -std::atan2(dy, dx) * 180.f / PI);
+    }
+
+    static Point normalOf(Point a, Point b, Point inner) {
+        float dx = b.x - a.x, dy = b.y - a.y;
+        float length = std::max(std::hypot(dx, dy), .001f);
+        Point n {-dy / length, dx / length};
+        if ((inner.x - a.x) * n.x + (inner.y - a.y) * n.y > 0.f) n = {-n.x, -n.y};
+        return n;
+    }
+
+    void slope(Shape const& s) {
+        float hw = s.w / 2, hh = s.h / 2;
+        // родной слоп: прямой угол справа внизу
+        Point low = world(s, -hw, -hh), corner = world(s, hw, -hh), high = world(s, hw, hh);
+        Point center = world(s, hw / 3, -hh / 3); // центр тяжести треугольника
+        Point n = normalOf(low, high, center);
+        float length = std::hypot(high.x - low.x, high.y - low.y);
+
+        if (m_options.structure) {
+            bool wide = s.w > s.h * 1.5f;
+            int triangle = wide ? id::WideTriangle : id::Triangle;
+            auto put = [&](float x, float y, float k, Paint paint, int order, int priority) {
+                m_items.push_back({triangle, x, y, s.rotation, k * s.w / (wide ? 60.f : CELL),
+                    k * s.h / CELL, paint, std::max(s.zLayer, 5), s.zOrder + order, priority,
+                    s.layer, s.flipX, s.flipY});
+            };
+            put(s.x, s.y, 1.f, Paint::Fill, 1, 0);
+            constexpr float K = .5f;
+            put(center.x + (s.x - center.x) * K, center.y + (s.y - center.y) * K, K,
+                Paint::Panel, 2, 1);
+
+            edgeLine(low, high, n, 1.25f, 2.5f, Paint::Outline, 8, 0);
+            // вторая линия короче, чтобы концы не торчали за треугольник
+            auto along = [&](float t) {
+                return Point {low.x + (high.x - low.x) * t, low.y + (high.y - low.y) * t};
+            };
+            edgeLine(along(.24f), along(.82f), n, 5.f, 1.f, Paint::Light, 7, 1);
+            if (m_options.theme == Theme::Ice && n.y > .1f) {
+                edgeLine(low, high, n, 2.5f, 5.f, Paint::Light, 10, 1);
+            }
+
+            // катеты обводим, только если они ничем не закрыты
+            for (auto const& [a, b] : {std::pair{low, corner}, std::pair{corner, high}}) {
+                Point out = normalOf(a, b, center);
+                Point mid {(a.x + b.x) / 2 + out.x * 3.f, (a.y + b.y) / 2 + out.y * 3.f};
+                Cell next {cellOf(mid.x), cellOf(mid.y)};
+                if (mid.y < 0.f || isSolid(next.first, next.second) || m_taken.count(next)) continue;
+                edgeLine(a, b, out, 1.25f, 2.5f, Paint::Outline, 8, 0);
+                if (m_options.surroundings) edgeGlow({(a.x + b.x) / 2, (a.y + b.y) / 2}, out,
+                    std::hypot(b.x - a.x, b.y - a.y));
+            }
+        }
+        if (m_options.surroundings) edgeGlow({(low.x + high.x) / 2, (low.y + high.y) / 2}, n, length);
+    }
+
+    void spike(Shape const& s) {
+        int const ids[] = {id::SpikeFull, id::SpikeHalf, id::SpikeSmallC, id::SpikeTinyC};
+        if (m_options.structure) {
+            // контур - яркий, середина - тёмная, чтобы шип читался
+            Deco deco {ids[static_cast<int>(s.spike)], s.x, s.y, s.rotation, s.scaleX, s.scaleY,
+                Paint::Outline, std::max(s.zLayer, 5), s.zOrder + 20, 0, s.layer, s.flipX, s.flipY};
+            deco.detail = static_cast<int>(Paint::Fill);
+            m_items.push_back(deco);
+        }
+        if (m_options.surroundings) {
+            Point foot = world(s, 0.f, -s.h / 2);
+            Point up = normalOf(world(s, -1.f, s.h / 2), world(s, 1.f, s.h / 2), {s.x, s.y});
+            edgeGlow(foot, up, s.w);
+        }
+    }
+
+    void tilted(Shape const& s) {
+        float hw = s.w / 2, hh = s.h / 2;
+        Point center {s.x, s.y};
+        if (m_options.structure) {
+            rect(s.x, s.y, s.w, s.h, Paint::Fill, 1, 0, s.rotation);
+            if (s.w > 16.f && s.h > 16.f) {
+                rect(s.x, s.y, s.w - 13.f, s.h - 13.f, Paint::Panel, 2, 1, s.rotation);
+                float size = std::min(s.w, s.h) * .25f;
+                rect(s.x, s.y, size, size, Paint::Accent, 4, 2, s.rotation + 45.f);
+            }
+        }
+        Point corners[] = {world(s, -hw, -hh), world(s, hw, -hh), world(s, hw, hh), world(s, -hw, hh)};
+        for (int i = 0; i < 4; ++i) {
+            Point a = corners[i], b = corners[(i + 1) % 4];
+            Point n = normalOf(a, b, center);
+            if (m_options.structure) {
+                edgeLine(a, b, n, 1.25f, 2.5f, Paint::Outline, 8, 0);
+                edgeLine(a, b, n, 5.f, 1.f, Paint::Light, 7, 1);
+            }
+            if (m_options.surroundings) {
+                edgeGlow({(a.x + b.x) / 2, (a.y + b.y) / 2}, n, std::hypot(b.x - a.x, b.y - a.y));
+            }
+        }
+    }
+
     // ---------- заливка и контур ----------
 
     void base(Cell const& cell, Span const& s) {
@@ -181,10 +346,10 @@ private:
         float w = s.right - s.left, h = s.top - s.bottom;
         rect(x, y, w + .3f, h + .3f, Paint::Fill, 1, 0);
 
-        bool top = !isSolid(cx, cy + 1);
-        bool bottom = cy > 0 && !isSolid(cx, cy - 1);
-        bool left = !isSolid(cx - 1, cy);
-        bool right = !isSolid(cx + 1, cy);
+        bool top = !hidden(cx, cy, 0, 1);
+        bool bottom = cy > 0 && !hidden(cx, cy, 0, -1);
+        bool left = !hidden(cx, cy, -1, 0);
+        bool right = !hidden(cx, cy, 1, 0);
 
         // мягкий свет внутри блока от открытого края
         if (h >= 20.f) {
@@ -348,7 +513,7 @@ private:
     // ---------- вокруг структуры ----------
 
     bool freeForDetail(int cx, int cy) const {
-        return cy >= 0 && !isSolid(cx, cy) && !m_reserved.count({cx, cy})
+        return cy >= 0 && !isSolid(cx, cy) && !m_reserved.count({cx, cy}) && !m_taken.count({cx, cy})
             && !m_usedDetail.count({cx, cy});
     }
 
@@ -365,8 +530,8 @@ private:
         float x = (s.left + s.right) / 2, y = (s.bottom + s.top) / 2;
         float w = s.right - s.left, h = s.top - s.bottom;
 
-        bool top = !isSolid(cx, cy + 1);
-        bool bottom = cy > 0 && !isSolid(cx, cy - 1);
+        bool top = !hidden(cx, cy, 0, 1);
+        bool bottom = cy > 0 && !hidden(cx, cy, 0, -1);
 
         auto pocket = [&](int nx, int ny) {
             int walls = isSolid(nx - 1, ny) + isSolid(nx + 1, ny) + isSolid(nx, ny - 1) + isSolid(nx, ny + 1);
@@ -380,8 +545,8 @@ private:
         };
         if (top && !pocket(cx, cy + 1)) halo(x, s.top + 10.f, 0.f, w);
         if (bottom && !pocket(cx, cy - 1)) halo(x, s.bottom - 10.f, 180.f, w);
-        if (!isSolid(cx - 1, cy) && !pocket(cx - 1, cy)) halo(s.left - 10.f, y, 270.f, h);
-        if (!isSolid(cx + 1, cy) && !pocket(cx + 1, cy)) halo(s.right + 10.f, y, 90.f, h);
+        if (!hidden(cx, cy, -1, 0) && !pocket(cx - 1, cy)) halo(s.left - 10.f, y, 270.f, h);
+        if (!hidden(cx, cy, 1, 0) && !pocket(cx + 1, cy)) halo(s.right + 10.f, y, 90.f, h);
 
         if (top && freeForDetail(cx, cy + 1) && !pocket(cx, cy + 1)) above(cx, cy + 1, x, s.top);
         if (bottom && freeForDetail(cx, cy - 1) && !pocket(cx, cy - 1)) below(cx, cy - 1, x, s.bottom);
@@ -464,7 +629,7 @@ private:
 
     void background(int cx, int cy) {
         int by = cy + 2 + static_cast<int>(m_rng() % (REACH_UP - 1));
-        if (isSolid(cx, by) || m_usedBack.count({cx, by})) return;
+        if (isSolid(cx, by) || m_taken.count({cx, by}) || m_usedBack.count({cx, by})) return;
         float x = cx * CELL + CELL / 2;
         float y = by * CELL + CELL / 2;
         auto put = [&](int objectId, float scale, Paint paint) {
@@ -529,7 +694,19 @@ Result generate(Input const& input, Options const& options) {
     return Builder(input, options).run();
 }
 
-bool belongsTo(float x, float y, std::vector<Box> const& targets, std::vector<Box> const& solids) {
+Box boundsOf(Shape const& s) {
+    float a = s.rotation * PI / 180.f;
+    float w = std::abs(s.w * std::cos(a)) + std::abs(s.h * std::sin(a));
+    float h = std::abs(s.w * std::sin(a)) + std::abs(s.h * std::cos(a));
+    return {s.x - w / 2, s.y - h / 2, w, h, s.layer, s.zLayer, s.zOrder};
+}
+
+bool belongsTo(float x, float y, Input const& input) {
+    auto targets = input.targets;
+    auto solids = input.solids;
+    for (auto const& shape : input.shapes) {
+        (shape.target ? targets : solids).push_back(boundsOf(shape));
+    }
     for (auto const& box : targets) {
         if (inside(x, y, box)) return true;
     }
@@ -555,9 +732,15 @@ std::string toObjectString(std::vector<Deco> const& items, Tags const& tags) {
     for (auto const& d : items) {
         out << "1," << d.id << ",2," << d.x << ",3," << d.y;
         if (d.rotation != 0.f) out << ",6," << d.rotation;
-        int color = d.paint == Paint::Black ? BLACK_CHANNEL : tags.colorBase + static_cast<int>(d.paint);
+        auto channel = [&](Paint paint) {
+            return paint == Paint::Black ? BLACK_CHANNEL : tags.colorBase + static_cast<int>(paint);
+        };
+        int color = channel(d.paint);
+        int detail = d.detail < 0 ? color : channel(static_cast<Paint>(d.detail));
+        if (d.flipX) out << ",4,1";
+        if (d.flipY) out << ",5,1";
         out << ",20," << d.layer + tags.layerOffset
-            << ",21," << color << ",22," << color
+            << ",21," << color << ",22," << detail
             << ",24," << d.zLayer << ",25," << d.zOrder
             << ",57," << tags.group;
         if (d.scaleX == d.scaleY) out << ",32," << d.scaleX;

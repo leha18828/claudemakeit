@@ -8,7 +8,7 @@
     },
     "id": "local.autodeco",
     "name": "Auto Deco",
-    "version": "v1.1.0",
+    "version": "v1.2.0",
     "developer": "local",
     "description": "One-click block design and themed decoration in the level editor: Hell, Fire, Ice, Neon.",
     "dependencies": {

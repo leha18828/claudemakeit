@@ -5,6 +5,7 @@
 #include <cmath>
 #include <random>
 #include <string>
+#include <unordered_set>
 
 #include "Decorator.hpp"
 
@@ -46,7 +47,7 @@ bool isBlock(GameObject* object) {
     return rect.size.width >= 10.f && rect.size.height >= 10.f;
 }
 
-// блоки под косым углом не оформляем: квадратная накладка на них не ляжет
+// блок под косым углом оформляется отдельно
 bool isStraight(GameObject* object) {
     float turn = std::fmod(std::abs(object->getRotation()), 90.f);
     return turn < 1.f || turn > 89.f;
@@ -57,32 +58,79 @@ bool isHidden(GameObject* object) {
     return object->m_isInvisible || object->m_isHide;
 }
 
+// какой цветной шип накладывать поверх; -1 = это не обычный шип
+int spikeKind(int objectId) {
+    switch (objectId) {
+        case 8: case 177: case 216: return 0;
+        case 39: case 178: case 217: return 1;
+        case 103: case 179: case 218: return 2;
+        case 392: case 458: return 3;
+        default: return -1;
+    }
+}
+
+// слоп, шип или наклонный блок
+autodeco::Shape shapeOf(GameObject* object, autodeco::Shape::Kind kind) {
+    auto box = boxOf(object);
+    auto position = object->getPosition();
+    autodeco::Shape shape;
+    shape.kind = kind;
+    shape.x = position.x;
+    shape.y = position.y - GROUND_OFFSET;
+    shape.rotation = object->getRotationX();
+    shape.flipX = object->m_isFlipX;
+    shape.flipY = object->m_isFlipY;
+    shape.layer = box.layer;
+    shape.zLayer = box.zLayer;
+    shape.zOrder = box.zOrder;
+    shape.scaleX = std::abs(object->getScaleX());
+    shape.scaleY = std::abs(object->getScaleY());
+    shape.w = object->m_width * shape.scaleX;
+    shape.h = object->m_height * shape.scaleY;
+
+    // у прямо стоящего слопа размер надёжнее взять из его прямоугольника
+    if (kind == autodeco::Shape::Kind::Slope && isStraight(object)) {
+        bool sideways = std::lround(std::abs(shape.rotation) / 90.f) % 2 == 1;
+        shape.x = box.x + box.w / 2;
+        shape.y = box.y + box.h / 2;
+        shape.w = sideways ? box.h : box.w;
+        shape.h = sideways ? box.w : box.h;
+    }
+    return shape;
+}
+
 autodeco::Input collect(LevelEditorLayer* editor) {
     autodeco::Input input;
     int marker = setting("marker-group");
 
+    // Есть выделенные объекты - декорируем только их, иначе весь уровень
+    std::unordered_set<GameObject*> chosen;
+    if (auto selected = editor->m_editorUI->getSelectedObjects()) {
+        for (auto object : CCArrayExt<GameObject*>(selected)) chosen.insert(object);
+    }
+    input.selectionOnly = !chosen.empty();
+
     for (auto object : CCArrayExt<GameObject*>(editor->m_objects)) {
         if (hasGroup(object, marker)) continue;
-        if (isBlock(object)) input.solids.push_back(boxOf(object));
-        else if (object->m_objectType != GameObjectType::Decoration
-                 && object->m_objectType != GameObjectType::Modifier) { // триггеры не мешают
-            input.reserved.push_back(boxOf(object));
-        }
-    }
+        bool target = !isHidden(object) && (!input.selectionOnly || chosen.count(object));
+        auto type = object->m_objectType;
+        using Kind = autodeco::Shape::Kind;
 
-    // Есть выделенные блоки - декорируем только их, иначе весь уровень
-    auto selected = editor->m_editorUI->getSelectedObjects();
-    input.selectionOnly = selected && selected->count() > 0;
-    if (input.selectionOnly) {
-        for (auto object : CCArrayExt<GameObject*>(selected)) {
-            if (isBlock(object) && isStraight(object) && !isHidden(object) && !hasGroup(object, marker)) {
-                input.targets.push_back(boxOf(object));
-            }
-        }
-    } else {
-        for (auto object : CCArrayExt<GameObject*>(editor->m_objects)) {
-            if (isBlock(object) && isStraight(object) && !isHidden(object) && !hasGroup(object, marker)) {
-                input.targets.push_back(boxOf(object));
+        if (isBlock(object) && isStraight(object)) {
+            input.solids.push_back(boxOf(object));
+            if (target) input.targets.push_back(boxOf(object));
+        } else if (isBlock(object) || type == GameObjectType::Slope) {
+            auto shape = shapeOf(object, type == GameObjectType::Slope ? Kind::Slope : Kind::Tilted);
+            shape.target = target;
+            input.shapes.push_back(shape);
+        } else if (type != GameObjectType::Decoration && type != GameObjectType::Modifier) {
+            // триггеры не мешают
+            input.reserved.push_back(boxOf(object));
+            int spike = spikeKind(object->m_objectID);
+            if (spike >= 0 && target) {
+                auto shape = shapeOf(object, Kind::Spike);
+                shape.spike = static_cast<autodeco::Shape::Spikes>(spike);
+                input.shapes.push_back(shape);
             }
         }
     }
@@ -97,7 +145,7 @@ int removeDeco(LevelEditorLayer* editor, autodeco::Input const* area) {
     for (auto object : CCArrayExt<GameObject*>(editor->m_objects)) {
         if (!hasGroup(object, marker)) continue;
         auto pos = object->getPosition();
-        if (area && !autodeco::belongsTo(pos.x, pos.y - GROUND_OFFSET, area->targets, area->solids)) continue;
+        if (area && !autodeco::belongsTo(pos.x, pos.y - GROUND_OFFSET, *area)) continue;
         doomed.push_back(object);
     }
     for (auto const& object : doomed) {
@@ -207,7 +255,7 @@ protected:
         remove->setPosition({w / 2, h - 255.f});
         m_buttonMenu->addChild(remove);
 
-        m_status = makeLabel("Выдели блоки, чтобы украсить только их", 11.f);
+        m_status = makeLabel("Выдели объекты, чтобы украсить только их", 11.f);
         m_status->setPosition({w / 2, 12.f});
         m_mainLayer->addChild(m_status);
         return true;
@@ -258,8 +306,10 @@ protected:
             m_status->setString("Включи хотя бы один вид декора");
             return;
         }
-        if (input.targets.empty()) {
-            m_status->setString("Нет блоков для декора");
+        bool hasShapes = std::any_of(input.shapes.begin(), input.shapes.end(),
+            [](auto const& shape) { return shape.target; });
+        if (input.targets.empty() && !hasShapes) {
+            m_status->setString("Нет блоков, слопов или шипов для декора");
             return;
         }
 

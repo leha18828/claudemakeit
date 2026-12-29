@@ -50,12 +50,36 @@ struct Deco {
     int zOrder;
     int priority; // чем меньше, тем важнее (при лимите объектов)
     int layer;    // слой редактора блока, к которому относится декор
+    bool flipX = false, flipY = false;
+    int detail = -1; // второй цвет (Paint), -1 = как основной
 };
+
+// Слоп, шип или наклонный блок. Форма задаётся в "родном" положении объекта
+struct Shape {
+    enum class Kind { Slope, Spike, Tilted };
+    enum class Spikes { Full, Half, Small, Tiny };
+
+    Kind kind;
+    float x, y;      // центр
+    float w, h;      // размер до поворота, с учётом масштаба
+    float rotation = 0.f;
+    bool flipX = false, flipY = false;
+    int layer = 0;
+    int zLayer = 5;
+    int zOrder = 2;
+    Spikes spike = Spikes::Full;
+    float scaleX = 1.f, scaleY = 1.f; // масштаб шипа
+    bool target = true; // декорировать (иначе только учитывать соседство)
+};
+
+// Прямоугольник, в который вписана фигура после поворота
+Box boundsOf(Shape const& shape);
 
 struct Input {
     std::vector<Box> solids;   // все твёрдые блоки уровня
     std::vector<Box> targets;  // блоки, которые декорируем
     std::vector<Box> reserved; // шипы, орбы, порталы: их не закрываем
+    std::vector<Shape> shapes; // слопы, шипы, наклонные блоки
     bool selectionOnly = false; // декорируем только выделенное
 };
 
@@ -78,7 +102,7 @@ Palette paletteFor(Theme theme);
 Result generate(Input const& input, Options const& options);
 
 // Относится ли декор в точке (x, y) к выбранным блокам (для замены и удаления)
-bool belongsTo(float x, float y, std::vector<Box> const& targets, std::vector<Box> const& solids);
+bool belongsTo(float x, float y, Input const& input);
 
 struct Tags {
     int group;       // группа-метка, по ней декор потом удаляется
