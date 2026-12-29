@@ -1,0 +1,55 @@
+{
+    "geode": "5.11.2",
+    "gd": {
+        "win": "2.2081",
+        "android": "2.2081",
+        "mac": "2.2081",
+        "ios": "2.2081"
+    },
+    "id": "local.autodeco",
+    "name": "Auto Deco",
+    "version": "v1.0.0",
+    "developer": "local",
+    "description": "One-click themed decoration in the level editor: Hell, Fire, Ice, Neon.",
+    "dependencies": {
+        "geode.node-ids": ">=v1.23.3"
+    },
+    "settings": {
+        "marker-group": {
+            "type": "int",
+            "name": "Marker group",
+            "description": "Every generated object gets this group, so it can be removed later. Use a group your levels do not use.",
+            "default": 9000,
+            "min": 1,
+            "max": 9999
+        },
+        "color-base": {
+            "type": "int",
+            "name": "First color channel",
+            "description": "The mod overwrites this channel and the next two.",
+            "default": 950,
+            "min": 1,
+            "max": 997
+        },
+        "editor-layer": {
+            "type": "int",
+            "name": "Editor layer for decoration",
+            "default": 99,
+            "min": 0,
+            "max": 999
+        },
+        "max-objects": {
+            "type": "int",
+            "name": "Max objects per run",
+            "default": 6000,
+            "min": 100,
+            "max": 30000
+        },
+        "high-detail": {
+            "type": "bool",
+            "name": "Mark as High Detail",
+            "description": "Low Detail Mode will hide the decoration.",
+            "default": true
+        }
+    }
+}
