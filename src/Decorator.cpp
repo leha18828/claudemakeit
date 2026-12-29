@@ -454,10 +454,10 @@ private:
     // шипы-декорации вниз: клыки или сосульки
     void fangs(float x, float surface, Paint paint) {
         for (int side : {-1, 1}) {
-            bool small = m_rng() % 2 == 0;
+            bool tiny = m_rng() % 2 == 0;
             float scale = range(.75f, 1.f);
-            float height = (small ? 19.f : 12.f) * scale;
-            around(small ? id::FakeSpikeSmall : id::FakeSpikeTiny, x + side * 7.5f,
+            float height = (tiny ? 12.f : 19.f) * scale;
+            around(tiny ? id::FakeSpikeTiny : id::FakeSpikeSmall, x + side * 7.5f,
                 surface - height / 2, 180.f, scale, paint, 1, 2);
         }
     }
