@@ -227,12 +227,23 @@ private:
 
     // ---------- слопы, шипы, наклонные блоки ----------
 
+    // в Космосе к обычному свечению добавляется второй, широкий слой
+    void outerGlow(float x, float y, float rotation, float length) {
+        if (y < 0.f) return;
+        m_items.push_back({id::Glow, x, y, rotation, length / CELL, 1.f, Paint::Glow,
+            -1, 1, 3, m_current.layer});
+        if (m_options.theme != Theme::Space) return;
+        float a = rotation * PI / 180.f;
+        float wx = x + std::sin(a) * 14.f, wy = y + std::cos(a) * 14.f;
+        if (wy < 0.f) return;
+        m_items.push_back({id::Glow, wx, wy, rotation, length / CELL, 2.4f, Paint::Glow,
+            -1, 0, 3, m_current.layer});
+    }
+
     // свечение снаружи грани: center - середина грани, n - наружная нормаль
     void edgeGlow(Point center, Point n, float length) {
-        float x = center.x + n.x * 10.f, y = center.y + n.y * 10.f;
-        if (y < 0.f) return;
-        m_items.push_back({id::Glow, x, y, std::atan2(n.x, n.y) * 180.f / PI, length / CELL, 1.f,
-            Paint::Glow, -1, 1, 3, m_current.layer});
+        outerGlow(center.x + n.x * 10.f, center.y + n.y * 10.f,
+            std::atan2(n.x, n.y) * 180.f / PI, length);
     }
 
     // линия вдоль грани a-b, сдвинутая внутрь на inset
@@ -370,6 +381,12 @@ private:
         bool left = !hidden(cx, cy, -1, 0);
         bool right = !hidden(cx, cy, 1, 0);
 
+        if (m_options.theme == Theme::Space) { // силовая сетка, видна между панелями
+            rect(x, y, w, 1.f, Paint::Panel, 2, 1);
+            rect(x, y, 1.f, h, Paint::Panel, 2, 1);
+            diamond(x, y, std::min(5.f, std::min(w, h) / 3), Paint::Glow, 3);
+        }
+
         // мягкий свет внутри блока от открытого края
         if (h >= 20.f) {
             if (top) over(id::Glow, x, s.top - 10.f, 180.f, w / CELL, 1.f, Paint::Glow, 6, 1);
@@ -463,6 +480,10 @@ private:
 
     void motif(float x, float y, float r, int wide, int tall, float w, float h) {
         bool big = wide == 2 && tall == 2;
+        if (m_options.theme == Theme::Space) {
+            core(x, y, r, big, w, h);
+            return;
+        }
         if (!big && !chance(.55f)) {
             rivets(x, y, w, h);
             return;
@@ -518,6 +539,47 @@ private:
                     diamond(d.x, d.y, 4.5f, Paint::Light, 5);
                 }
                 break;
+            case Theme::Space:
+                break; // у Космоса своя начинка, см. core()
+        }
+    }
+
+    // многослойное техно-ядро: рамка, дорожки, узлы, реактор в центре
+    void core(float x, float y, float r, bool big, float w, float h) {
+        float hw = w / 2 - 3.5f, hh = h / 2 - 3.5f;
+        rect(x, y + hh, hw * 2, .8f, Paint::Outline, 4, 2);
+        rect(x, y - hh, hw * 2, .8f, Paint::Outline, 4, 2);
+        rect(x - hw, y, .8f, hh * 2, Paint::Outline, 4, 2);
+        rect(x + hw, y, .8f, hh * 2, Paint::Outline, 4, 2);
+        rivets(x, y, w, h);
+        if (r < 4.f) return;
+
+        // дорожки от ядра к краям панели по длинной стороне
+        bool sideways = w >= h;
+        for (int side : {-1, 1}) {
+            float reach = (sideways ? hw : hh);
+            if (reach <= r + 2.f) continue;
+            float mid = side * (r + reach) / 2, length = reach - r;
+            rect(x + (sideways ? mid : 0.f), y + (sideways ? 0.f : mid),
+                sideways ? length : 1.2f, sideways ? 1.2f : length, Paint::Accent, 4, 2);
+            diamond(x + (sideways ? side * reach : 0.f), y + (sideways ? 0.f : side * reach),
+                3.5f, Paint::Light, 5);
+        }
+
+        if (big) { // большой реактор
+            diamond(x, y, 27.f, Paint::Outline, 5);
+            diamond(x, y, 24.f, Paint::Fill, 6);
+            frame(x, y, 11.f, 1.2f, Paint::Accent, 7);
+            over(id::GearSmall, x, y, 0.f, .5f, .5f, Paint::Light, 8, 2);
+            diamond(x, y, 5.f, Paint::Accent, 9);
+        } else if (m_rng() % 2 == 0) { // кристалл-ядро
+            diamond(x, y, r * 1.3f, Paint::Accent, 5);
+            diamond(x, y, r * .9f, Paint::Fill, 6);
+            diamond(x, y, r * .45f, Paint::Outline, 7);
+        } else { // вложенные контуры
+            frame(x, y, r * .8f, 1.2f, Paint::Light, 5);
+            frame(x, y, r * .45f, 1.2f, Paint::Accent, 6);
+            rect(x, y, r * .35f, r * .35f, Paint::Outline, 7, 2, 45.f);
         }
     }
 
@@ -558,14 +620,23 @@ private:
         };
 
         auto halo = [&](float px, float py, float rotation, float length) {
-            if (py < 0.f) return;
-            m_items.push_back({id::Glow, px, py, rotation, length / CELL, 1.f, Paint::Glow,
-                -1, 1, 3, m_current.layer});
+            outerGlow(px, py, rotation, length);
         };
         if (top && !pocket(cx, cy + 1)) halo(x, s.top + 10.f, 0.f, w);
         if (bottom && !pocket(cx, cy - 1)) halo(x, s.bottom - 10.f, 180.f, w);
         if (!hidden(cx, cy, -1, 0) && !pocket(cx - 1, cy)) halo(s.left - 10.f, y, 270.f, h);
         if (!hidden(cx, cy, 1, 0) && !pocket(cx + 1, cy)) halo(s.right + 10.f, y, 90.f, h);
+
+        if (m_options.theme == Theme::Space) { // свечение в наружных углах
+            bool left = !hidden(cx, cy, -1, 0), right = !hidden(cx, cy, 1, 0);
+            auto orb = [&](float px, float py) {
+                around(id::OrbLarge, px, py, 0.f, .8f, Paint::Glow, -1, 0);
+            };
+            if (top && left) orb(s.left, s.top);
+            if (top && right) orb(s.right, s.top);
+            if (bottom && left) orb(s.left, s.bottom);
+            if (bottom && right) orb(s.right, s.bottom);
+        }
 
         if (top && freeForDetail(cx, cy + 1) && !pocket(cx, cy + 1)) above(cx, cy + 1, x, s.top);
         if (bottom && freeForDetail(cx, cy - 1) && !pocket(cx, cy - 1)) below(cx, cy - 1, x, s.bottom);
@@ -604,6 +675,7 @@ private:
                 }
                 break;
             case Theme::Neon:
+            case Theme::Space:
                 break; // верх чистый, чтобы не мешать игроку
         }
     }
@@ -631,6 +703,11 @@ private:
                 if (chance(.7f)) fangs(x, surface, Paint::Accent);
                 break;
             case Theme::Neon:
+                break;
+            case Theme::Space:
+                if (chance(.2f)) {
+                    around(id::OrbMedium, x, surface - 20.f, 0.f, range(.6f, 1.f), Paint::Accent, -1, 2);
+                }
                 break;
         }
     }
@@ -675,6 +752,17 @@ private:
                         range(.6f, 1.2f), m_rng() % 2 ? Paint::Main : Paint::Accent);
                 }
                 break;
+            case Theme::Space: // туманности, фигуры и звёзды
+                if (chance(.14f)) put(id::OrbLarge, range(1.2f, 2.4f), Paint::Glow);
+                else if (chance(.1f)) {
+                    put(pick({id::PulseCircle, id::PulseDiamond, id::PulseSquare}),
+                        range(.6f, 1.3f), m_rng() % 2 ? Paint::Main : Paint::Accent);
+                }
+                if (chance(.5f)) {
+                    around(id::Square, x + range(-14.f, 14.f), y + range(-14.f, 30.f), 45.f,
+                        range(.05f, .13f), Paint::Light, -3, 2, 4);
+                }
+                break;
         }
     }
 };
@@ -701,6 +789,10 @@ Palette paletteFor(Theme theme) {
             return {{10, 35, 80}, {30, 90, 160},
                 {{150, 220, 255}, {185, 235, 255}, {22, 62, 110}, {22, 62, 120}, {48, 112, 180}, {190, 232, 255}, {240, 252, 255}},
                 {false, false, true, false, false, false, false}};
+        case Theme::Space:
+            return {{8, 0, 28}, {30, 8, 70},
+                {{150, 90, 255}, {255, 40, 230}, {55, 12, 135}, {10, 4, 34}, {30, 14, 82}, {120, 190, 255}, {60, 240, 255}},
+                {true, true, true, false, false, false, true}};
         case Theme::Neon:
         default:
             return {{5, 0, 20}, {25, 0, 55},

@@ -18,7 +18,7 @@ struct Box {
     int zOrder = 2;
 };
 
-enum class Theme { Hell, Fire, Ice, Neon };
+enum class Theme { Hell, Fire, Ice, Neon, Space };
 
 // Семь цветовых каналов (ID цвета = первый ID темы + номер)
 enum class Paint {

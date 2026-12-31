@@ -41,8 +41,8 @@ int main(int argc, char** argv) {
     input.shapes.back().saw = 2;
 
     Tags tags {9000, 1, 900, true};
-    char const* names[] = {"hell", "fire", "ice", "neon"};
-    for (int t = 0; t < 4; ++t) {
+    char const* names[] = {"hell", "fire", "ice", "neon", "space"};
+    for (int t = 0; t < 5; ++t) {
         Options options;
         options.theme = static_cast<Theme>(t);
         options.seed = 42;

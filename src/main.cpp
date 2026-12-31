@@ -255,8 +255,10 @@ protected:
             m_densityLabel->setString(DENSITY_NAME[m_density]);
         });
         m_densityLabel = static_cast<CCLabelTTF*>(density->getNormalImage()->getChildByTag(1));
-        density->setPosition({w / 2, h - 128.f});
+        density->setPosition({w / 2 - 100.f, h - 128.f});
         m_buttonMenu->addChild(density);
+
+        this->addThemeButton("Космос", autodeco::Theme::Space, {w / 2 + 80.f, h - 128.f}, "GJ_button_01.png");
 
         auto idLabel = makeLabel("Первый ID цвета:", 13.f);
         idLabel->setPosition({w / 2 - 130.f, h - 163.f});
@@ -314,7 +316,7 @@ protected:
     int colorBase() {
         auto text = std::string(m_colorInput->getString());
         int value = text.empty() ? setting("color-id") : std::stoi(text);
-        int last = 999 - 3 * autodeco::THEME_STEP - autodeco::PAINT_COUNT + 1;
+        int last = 999 - 4 * autodeco::THEME_STEP - autodeco::PAINT_COUNT + 1;
         return std::clamp(value, 1, last);
     }
 
@@ -322,8 +324,8 @@ protected:
         int base = this->colorBase();
         int step = autodeco::THEME_STEP;
         m_colorHint->setString(fmt::format(
-            "Адский {}+, Огненный {}+\nЛедяной {}+, Неоновый {}+",
-            base, base + step, base + 2 * step, base + 3 * step
+            "Адский {}+, Огненный {}+\nЛедяной {}+, Неоновый {}+\nКосмос {}+",
+            base, base + step, base + 2 * step, base + 3 * step, base + 4 * step
         ).c_str());
     }
 

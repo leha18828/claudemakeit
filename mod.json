@@ -8,9 +8,9 @@
     },
     "id": "local.autodeco",
     "name": "Auto Deco",
-    "version": "v1.3.0",
+    "version": "v1.4.0",
     "developer": "local",
-    "description": "One-click block design and themed decoration in the level editor: Hell, Fire, Ice, Neon.",
+    "description": "One-click block design and themed decoration in the level editor: Hell, Fire, Ice, Neon, Space.",
     "dependencies": {
         "geode.node-ids": ">=v1.23.3"
     },
@@ -26,10 +26,10 @@
         "color-id": {
             "type": "int",
             "name": "First color ID",
-            "description": "Hell uses 7 channels from this ID, Fire from ID+10, Ice from ID+20, Neon from ID+30.",
+            "description": "Hell uses 7 channels from this ID, Fire from ID+10, Ice from ID+20, Neon from ID+30, Space from ID+40.",
             "default": 900,
             "min": 1,
-            "max": 963
+            "max": 953
         },
         "layer-offset": {
             "type": "int",
