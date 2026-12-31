@@ -69,7 +69,31 @@ int spikeKind(int objectId) {
     }
 }
 
-// слоп, шип или наклонный блок
+// Пилы и лезвия: каким размером цветной пилы накрыть и во сколько раз подогнать
+struct SawInfo {
+    int size;     // 0 большая, 1 средняя, 2 малая; -1 = не пила
+    float factor; // диаметр оригинала / диаметр цветной пилы
+};
+
+SawInfo sawInfo(int objectId) {
+    switch (objectId) {
+        case 88: case 1705: case 183: case 186: return {0, 1.f};
+        case 397: case 1708: return {0, 1.03f};
+        case 1734: case 678: return {0, .95f};
+        case 1619: return {0, .88f};
+        case 89: case 1706: case 184: case 187: return {1, 1.f};
+        case 398: case 1709: return {1, .93f};
+        case 1735: case 679: return {1, .86f};
+        case 98: case 1707: case 188: return {2, 1.f};
+        case 399: case 1710: return {2, 1.08f};
+        case 1736: return {2, .98f};
+        case 680: return {2, .9f};
+        case 1620: return {2, 1.2f};
+        default: return {-1, 1.f};
+    }
+}
+
+// слоп, шип, пила или наклонный блок
 autodeco::Shape shapeOf(GameObject* object, autodeco::Shape::Kind kind) {
     auto box = boxOf(object);
     auto position = object->getPosition();
@@ -116,7 +140,18 @@ autodeco::Input collect(LevelEditorLayer* editor) {
         auto type = object->m_objectType;
         using Kind = autodeco::Shape::Kind;
 
-        if (isBlock(object) && isStraight(object)) {
+        auto saw = sawInfo(object->m_objectID);
+        if (saw.size >= 0) {
+            auto shape = shapeOf(object, Kind::Saw);
+            float const diameters[] = {83.5f, 60.f, 40.f};
+            shape.saw = saw.size;
+            shape.scaleX *= saw.factor;
+            shape.scaleY *= saw.factor;
+            shape.w = diameters[saw.size] * shape.scaleX;
+            shape.h = diameters[saw.size] * shape.scaleY;
+            shape.target = target;
+            input.shapes.push_back(shape);
+        } else if (isBlock(object) && isStraight(object)) {
             input.solids.push_back(boxOf(object));
             if (target) input.targets.push_back(boxOf(object));
         } else if (isBlock(object) || type == GameObjectType::Slope) {
@@ -309,7 +344,7 @@ protected:
         bool hasShapes = std::any_of(input.shapes.begin(), input.shapes.end(),
             [](auto const& shape) { return shape.target; });
         if (input.targets.empty() && !hasShapes) {
-            m_status->setString("Нет блоков, слопов или шипов для декора");
+            m_status->setString("Нет блоков, слопов, шипов или пил для декора");
             return;
         }
 

@@ -34,6 +34,11 @@ int main(int argc, char** argv) {
     input.shapes.back().spike = Shape::Spikes::Full;
     add(Kind::Spike, 105, 186, 30, 13.5f);
     input.shapes.back().spike = Shape::Spikes::Half;
+    add(Kind::Saw, 120, 90, 60, 60);  // пила, утопленная в платформу
+    input.shapes.back().saw = 1;
+    add(Kind::Saw, 300, 45, 83.5f, 83.5f);
+    add(Kind::Saw, 210, 225, 40, 40);
+    input.shapes.back().saw = 2;
 
     Tags tags {9000, 1, 900, true};
     char const* names[] = {"hell", "fire", "ice", "neon"};
@@ -80,6 +85,7 @@ int main(int argc, char** argv) {
     assert(belongsTo(15, 105, pick));
     assert(!belongsTo(45, 105, pick));
     assert(toObjectString(generate(input, {}).items, tags).find("1,216,") != std::string::npos);
+    assert(toObjectString(generate(input, {}).items, tags).find("1,1705,") != std::string::npos);
 
     Options limited;
     limited.limit = 10;

@@ -54,9 +54,9 @@ struct Deco {
     int detail = -1; // второй цвет (Paint), -1 = как основной
 };
 
-// Слоп, шип или наклонный блок. Форма задаётся в "родном" положении объекта
+// Слоп, шип, наклонный блок или пила. Форма задаётся в "родном" положении объекта
 struct Shape {
-    enum class Kind { Slope, Spike, Tilted };
+    enum class Kind { Slope, Spike, Tilted, Saw };
     enum class Spikes { Full, Half, Small, Tiny };
 
     Kind kind;
@@ -68,6 +68,7 @@ struct Shape {
     int zLayer = 5;
     int zOrder = 2;
     Spikes spike = Spikes::Full;
+    int saw = 0; // размер пилы: 0 большая, 1 средняя, 2 малая
     float scaleX = 1.f, scaleY = 1.f; // масштаб шипа
     bool target = true; // декорировать (иначе только учитывать соседство)
 };
@@ -79,7 +80,7 @@ struct Input {
     std::vector<Box> solids;   // все твёрдые блоки уровня
     std::vector<Box> targets;  // блоки, которые декорируем
     std::vector<Box> reserved; // шипы, орбы, порталы: их не закрываем
-    std::vector<Shape> shapes; // слопы, шипы, наклонные блоки
+    std::vector<Shape> shapes; // слопы, шипы, пилы, наклонные блоки
     bool selectionOnly = false; // декорируем только выделенное
 };
 

@@ -24,6 +24,7 @@ namespace id {
     constexpr int Crystal1 = 3086, Crystal1Line = 3087, Crystal2 = 3088, Crystal2Line = 3089;
     constexpr int PulseCircle = 51, PulseDiamond = 53, PulseSquare = 148, PulseTriangle = 149;
     constexpr int GearSmall = 87; // 37.5x37.5
+    constexpr int SawLarge = 1705, SawMedium = 1706, SawSmall = 1707; // 83.5, 60, 40
     constexpr int Triangle = 693, WideTriangle = 694; // слопы 30x30 и 60x30
     // цветные шипы: контур красится первым цветом, середина - вторым
     constexpr int SpikeFull = 216, SpikeHalf = 217, SpikeSmallC = 218, SpikeTinyC = 458;
@@ -134,6 +135,7 @@ public:
                 case Shape::Kind::Slope: slope(shape); break;
                 case Shape::Kind::Spike: spike(shape); break;
                 case Shape::Kind::Tilted: tilted(shape); break;
+                case Shape::Kind::Saw: saw(shape); break;
             }
         }
 
@@ -309,6 +311,23 @@ private:
             Point up = normalOf(world(s, -1.f, s.h / 2), world(s, 1.f, s.h / 2), {s.x, s.y});
             edgeGlow(foot, up, s.w);
         }
+    }
+
+    // цветные пилы той же формы, что и оригинал: крутятся вместе с ним
+    void saw(Shape const& s) {
+        int const ids[] = {id::SawLarge, id::SawMedium, id::SawSmall};
+        auto put = [&](float k, Paint paint, int zLayer, int zOrder, int priority) {
+            m_items.push_back({ids[std::clamp(s.saw, 0, 2)], s.x, s.y, s.rotation,
+                s.scaleX * k, s.scaleY * k, paint, zLayer, zOrder, priority, s.layer,
+                s.flipX, s.flipY});
+        };
+        if (m_options.structure) {
+            int zLayer = std::max(s.zLayer, 5), order = std::max(s.zOrder, 2) + 30;
+            put(1.f, Paint::Outline, zLayer, order, 0);   // зубья
+            put(.68f, Paint::Fill, zLayer, order + 1, 0); // тёмный диск
+            put(.32f, Paint::Accent, zLayer, order + 2, 1); // сердцевина
+        }
+        if (m_options.surroundings) put(1.18f, Paint::Glow, -1, 2, 3);
     }
 
     void tilted(Shape const& s) {

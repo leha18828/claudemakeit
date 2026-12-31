@@ -8,7 +8,7 @@ else()
 endif()
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 
-project(AutoDeco VERSION 1.2.0)
+project(AutoDeco VERSION 1.3.0)
 
 # Русские строки в исходниках
 if (MSVC)
